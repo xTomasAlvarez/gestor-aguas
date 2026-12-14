@@ -85,6 +85,9 @@ const ventaSchema = new Schema(
     }
 );
 
+ventaSchema.index({ businessId: 1, fecha: -1 });
+ventaSchema.index({ businessId: 1, cliente: 1, estado: 1 });
+
 const Venta = model("Venta", ventaSchema);
 
 export default Venta;

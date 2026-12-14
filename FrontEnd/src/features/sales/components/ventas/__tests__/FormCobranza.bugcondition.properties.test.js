@@ -43,13 +43,6 @@ describe("FormCobranza Bug Condition Exploration", () => {
             envases: { bidones_20L: 0, bidones_12L: 0, sodas: 0 }
         };
 
-        // Simular tickets disponibles
-        const availableTickets = [
-            { _id: "ticket-1", total: 10000, monto_pagado: 0 },
-            { _id: "ticket-2", total: 5000, monto_pagado: 0 },
-            { _id: "ticket-3", total: 8000, monto_pagado: 2000 }
-        ];
-
         // Act: Simular selección de ticket (esto actualiza el estado interno)
         const newState = {
             ...initialState,
@@ -298,13 +291,7 @@ describe("FormCobranza Bug Condition - Property-Based Tests", () => {
                     };
 
                     // Act: Simular interacciones móviles
-                    mobileInteractions.forEach(interaction => {
-                        // En el código sin arreglar, cada interacción causa re-render del padre
-                        // lo que produce flickering visible en dispositivos móviles
-                        
-                        // Simular la interacción
-                        const interactionOccurred = true;
-                        
+                    mobileInteractions.forEach(() => {
                         // En código sin arreglar: flickeringDetected = true
                         // Después del fix: flickeringDetected = false
                         context.flickeringDetected = false; // Comportamiento esperado después del fix

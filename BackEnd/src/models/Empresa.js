@@ -1,9 +1,10 @@
 import mongoose from "mongoose";
+import crypto from "node:crypto";
 
 // Genera un código de 6 caracteres alfanumérico legible (sin O, 0, I, l para evitar confusión)
 const generarCodigo = () => {
     const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    return Array.from({ length: 6 }, () => chars[Math.floor(Math.random() * chars.length)]).join("");
+    return Array.from({ length: 6 }, () => chars[crypto.randomInt(0, chars.length)]).join("");
 };
 
 const inventarioItemSchema = new mongoose.Schema({

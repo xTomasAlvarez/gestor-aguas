@@ -3,8 +3,12 @@ import Gasto   from "../models/Gastos.js";
 
 // ── crearLlenado ───────────────────────────────────────────────────────────
 export const crearLlenado = async (body, businessId) => {
-    const payload = { ...body, businessId };
-    if (payload.fecha) payload.fecha = new Date(payload.fecha);
+    const payload = {
+        productos:   body.productos,
+        costo_total: body.costo_total,
+        businessId,
+    };
+    if (body.fecha) payload.fecha = new Date(body.fecha);
 
     const nuevoLlenado = await Llenado.create(payload);
 
@@ -48,32 +52,38 @@ export const actualizarLlenado = async (llenadoId, body, businessId) => {
         throw err;
     }
 
-    const nuevoCosto = body.costo_total;
+    const nuevoCosto = body.costo_total !== undefined ? body.costo_total : llenadoOriginal.costo_total;
+    const nuevaFecha = body.fecha !== undefined ? new Date(body.fecha) : llenadoOriginal.fecha;
     let   gastoRef   = llenadoOriginal.gasto_ref;
 
     if (gastoRef) {
         if (nuevoCosto > 0) {
-            await Gasto.findByIdAndUpdate(gastoRef, {
-                monto: nuevoCosto,
-                fecha: body.fecha || llenadoOriginal.fecha,
-            });
+            await Gasto.findOneAndUpdate(
+                { _id: gastoRef, businessId },
+                { monto: nuevoCosto, fecha: nuevaFecha }
+            );
         } else {
-            await Gasto.findByIdAndDelete(gastoRef);
+            await Gasto.findOneAndDelete({ _id: gastoRef, businessId });
             gastoRef = null;
         }
     } else if (nuevoCosto > 0) {
         const nuevoGasto = await Gasto.create({
             concepto:   "Llenado",
             monto:      nuevoCosto,
-            fecha:      body.fecha || llenadoOriginal.fecha,
+            fecha:      nuevaFecha,
             businessId,
         });
         gastoRef = nuevoGasto._id;
     }
 
-    const llenadoActualizado = await Llenado.findByIdAndUpdate(
-        llenadoId,
-        { ...body, gasto_ref: gastoRef },
+    const update = { gasto_ref: gastoRef };
+    if (body.productos   !== undefined) update.productos   = body.productos;
+    if (body.costo_total !== undefined) update.costo_total = body.costo_total;
+    if (body.fecha       !== undefined) update.fecha       = nuevaFecha;
+
+    const llenadoActualizado = await Llenado.findOneAndUpdate(
+        { _id: llenadoId, businessId },
+        { $set: update },
         { new: true, runValidators: true }
     );
 
@@ -90,9 +100,9 @@ export const eliminarLlenado = async (llenadoId, businessId) => {
     }
 
     if (llenado.gasto_ref) {
-        await Gasto.findByIdAndDelete(llenado.gasto_ref);
+        await Gasto.findOneAndDelete({ _id: llenado.gasto_ref, businessId });
     }
 
-    await Llenado.findByIdAndDelete(llenadoId);
+    await Llenado.findOneAndDelete({ _id: llenadoId, businessId });
     return { message: "Llenado y gasto asociado eliminados correctamente." };
 };

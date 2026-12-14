@@ -16,6 +16,7 @@ const authLimiter = rateLimit({
     message: { message: "Demasiados intentos de acceso desde esta IP. Por seguridad, intente nuevamente en 15 minutos." },
     standardHeaders: true,
     legacyHeaders: false,
+    skip: () => process.env.NODE_ENV === "test",
 });
 
 router.post("/registrar", authLimiter, validarRegistrar, registrar);

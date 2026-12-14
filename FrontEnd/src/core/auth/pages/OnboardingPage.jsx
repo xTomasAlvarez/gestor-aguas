@@ -4,7 +4,8 @@ import { useConfig } from "@/core/config/ConfigContext";
 import { useAuth } from "@/core/auth/AuthContext";
 import toast from "react-hot-toast";
 import api from "@/core/http/api";
-import { Building2, Save, ArrowRight, PackageOpen, Plus, Trash2 } from "lucide-react";
+import { Building2, Save, ArrowRight, Plus, Trash2 } from "lucide-react";
+import { canonicalProductKey } from "@/shared/utils/productos";
 
 const OnboardingPage = () => {
     const { config, recargarConfig } = useConfig();
@@ -35,7 +36,8 @@ const OnboardingPage = () => {
                 telefono: config.telefono || "",
                 productos: config.productos?.length ? config.productos : [
                     { key: "Bidon 20L", label: "Bidón 20L", precioDefault: 2500 },
-                    { key: "Bidon 12L", label: "Bidón 12L", precioDefault: 1800 }
+                    { key: "Bidon 12L", label: "Bidón 12L", precioDefault: 1800 },
+                    { key: "Soda",      label: "Soda",      precioDefault: 900  },
                 ]
             });
         }
@@ -59,9 +61,14 @@ const OnboardingPage = () => {
     const handleProdChange = (idx, campo, valor) => {
         const nuevos = [...form.productos];
         nuevos[idx][campo] = campo === "precioDefault" ? (valor === "" ? "" : Number(valor)) : valor;
-        // Auto-generar key a partir del label
+        // Auto-generar key respetando claves canónicas de envases retornables
         if (campo === "label") {
-            nuevos[idx].key = valor.trim().replace(/\s+/g, '_').toLowerCase();
+            const currentKey = nuevos[idx].key;
+            const esCanonica = ["Bidon 20L", "Bidon 12L", "Soda"].includes(currentKey);
+            if (!esCanonica) {
+                const fallback = valor.trim().replace(/\s+/g, "_").toLowerCase();
+                nuevos[idx].key = canonicalProductKey(valor, fallback);
+            }
         }
         setForm(p => ({ ...p, productos: nuevos }));
     };

@@ -31,6 +31,8 @@ const gastoSchema = new Schema(
     }
 );
 
+gastoSchema.index({ businessId: 1, fecha: -1 });
+
 const Gasto = model("Gasto", gastoSchema);
 
 export default Gasto;

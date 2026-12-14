@@ -72,14 +72,17 @@ clienteSchema.index(
     }
 );
 
-// ── Índice único para teléfono por empresa (solo cuando se provee) ─────────
+// ── Índice único para teléfono por empresa (solo cuando es string no nulo) ─
 clienteSchema.index(
     { businessId: 1, telefono: 1 },
     {
+        name: "businessId_1_telefono_1_partial",
         unique: true,
-        sparse: true, // Ignora documentos donde telefono es null/undefined
+        partialFilterExpression: { telefono: { $type: "string" } },
     }
 );
+
+clienteSchema.index({ businessId: 1, activo: 1, nombre: 1 });
 
 const Cliente = model("Cliente", clienteSchema);
 

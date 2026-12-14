@@ -185,7 +185,9 @@ const RegisterPage = () => {
                                 <input type={verPass ? "text" : "password"} name="password"
                                     value={form.password} onChange={handleChange}
                                     placeholder="Mín. 6 caracteres" className={`${inputCls()} pr-10`} />
-                                <button type="button" tabIndex={-1} onClick={() => setVerPass((p) => !p)}
+                                <button type="button"
+                                    aria-label={verPass ? "Ocultar contraseña" : "Mostrar contraseña"}
+                                    onClick={() => setVerPass((p) => !p)}
                                     className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
                                     {verPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                                 </button>

@@ -2,9 +2,13 @@ import Gasto from "../models/Gastos.js";
 
 // ── crearGasto ─────────────────────────────────────────────────────────────
 export const crearGasto = async (body, businessId) => {
-    const payload = { ...body, businessId };
-    if (payload.fecha) payload.fecha = new Date(payload.fecha);
-    
+    const payload = {
+        concepto: body.concepto,
+        monto:    body.monto,
+        businessId,
+    };
+    if (body.fecha) payload.fecha = new Date(body.fecha);
+
     return await Gasto.create(payload);
 };
 
@@ -26,9 +30,14 @@ export const obtenerGastoPorId = async (gastoId, businessId) => {
 
 // ── actualizarGasto ────────────────────────────────────────────────────────
 export const actualizarGasto = async (gastoId, body, businessId) => {
+    const update = {};
+    if (body.concepto !== undefined) update.concepto = body.concepto;
+    if (body.monto    !== undefined) update.monto    = body.monto;
+    if (body.fecha    !== undefined) update.fecha    = new Date(body.fecha);
+
     const gastoActualizado = await Gasto.findOneAndUpdate(
         { _id: gastoId, businessId },
-        body,
+        { $set: update },
         { new: true, runValidators: true }
     );
     

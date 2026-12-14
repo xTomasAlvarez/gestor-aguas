@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { obtenerVentas } from "@/features/sales/services/ventasService";
 import { Badge, Paper, Stack, Text, Group, Divider } from "@mantine/core";
 import { formatFecha, formatPeso } from "@/shared/utils/format";
+import { clasificarEnvase } from "@/shared/utils/productos";
 import toast from "react-hot-toast";
 
 const ModalHistorialFiados = ({ cliente }) => {
@@ -13,11 +14,23 @@ const ModalHistorialFiados = ({ cliente }) => {
             try {
                 setCargando(true);
                 const { data } = await obtenerVentas();
-                // Filtrar ventas del cliente específico que tengan deuda de dinero o envases reteniéndose
-                const fiados = data.filter(v => 
-                    (v.cliente?._id === cliente._id || v.cliente === cliente._id) && 
-                    ((v.total - (v.monto_pagado || 0) > 0) || v.metodo_pago === "fiado" || v.estado === "pago_parcial" || v.estado === "pendiente")
-                );
+                // Filtrar ventas del cliente específico que tengan deuda de dinero o envases retenidos
+                const fiados = data.filter(v => {
+                    const esCliente = v.cliente?._id === cliente._id || v.cliente === cliente._id;
+                    if (!esCliente || v.estado === "saldado") return false;
+                    const tieneDeudaPlata = (v.total - (v.monto_pagado ?? v.total)) > 0;
+                    const dev = v.envases_devueltos || {};
+                    const items = Array.isArray(v.items) ? v.items : [];
+                    const tieneEnvasesPendientes = v.metodo_pago === "fiado" && items.some(it => {
+                        const tipo = clasificarEnvase(it?.producto);
+                        if (!tipo) return false;
+                        const cantPrestada = items
+                            .filter(x => clasificarEnvase(x?.producto) === tipo)
+                            .reduce((s, x) => s + Number(x?.cantidad || 0), 0);
+                        return cantPrestada > Number(dev[tipo] || 0);
+                    });
+                    return tieneDeudaPlata || tieneEnvasesPendientes;
+                });
                 // Guardar historial completo ledger
                 setVentas(fiados);
             } catch {

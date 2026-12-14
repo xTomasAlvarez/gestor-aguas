@@ -53,6 +53,8 @@ const llenadoSchema = new Schema(
     }
 );
 
+llenadoSchema.index({ businessId: 1, fecha: -1 });
+
 const Llenado = model("Llenado", llenadoSchema);
 
 export default Llenado;

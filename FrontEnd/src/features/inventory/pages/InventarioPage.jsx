@@ -4,7 +4,15 @@ import { Package, Truck, Warehouse, DollarSign } from "lucide-react";
 import toast from "react-hot-toast";
 import { formatPeso } from "@/shared/utils/format";
 
-const COLORS = ["blue", "cyan", "indigo", "violet", "emerald", "orange", "rose"];
+const COLOR_THEMES = [
+    { header: "bg-blue-50 border-blue-100",       iconBg: "bg-blue-200",    iconText: "text-blue-700",    titleText: "text-blue-900"    },
+    { header: "bg-cyan-50 border-cyan-100",       iconBg: "bg-cyan-200",    iconText: "text-cyan-700",    titleText: "text-cyan-900"    },
+    { header: "bg-indigo-50 border-indigo-100",   iconBg: "bg-indigo-200",  iconText: "text-indigo-700",  titleText: "text-indigo-900"  },
+    { header: "bg-violet-50 border-violet-100",   iconBg: "bg-violet-200",  iconText: "text-violet-700",  titleText: "text-violet-900"  },
+    { header: "bg-emerald-50 border-emerald-100", iconBg: "bg-emerald-200", iconText: "text-emerald-700", titleText: "text-emerald-900" },
+    { header: "bg-orange-50 border-orange-100",   iconBg: "bg-orange-200",  iconText: "text-orange-700",  titleText: "text-orange-900"  },
+    { header: "bg-rose-50 border-rose-100",       iconBg: "bg-rose-200",    iconText: "text-rose-700",    titleText: "text-rose-900"    },
+];
 
 const InventarioPage = () => {
     const [dashboard, setDashboard] = useState(null);
@@ -91,18 +99,18 @@ const InventarioPage = () => {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                     {dashboard?.items && Object.entries(dashboard.items).map(([key, data], index) => {
                         const isEditing = editMode === key;
-                        const color = COLORS[index % COLORS.length];
+                        const theme = COLOR_THEMES[index % COLOR_THEMES.length];
 
                         return (
                             <div key={key} className="bg-white border border-slate-200 rounded-3xl shadow-sm overflow-hidden flex flex-col">
                                 
                                 {/* Header del Activo */}
-                                <div className={`bg-${color}-50 px-6 py-4 flex items-center justify-between border-b border-${color}-100`}>
+                                <div className={`${theme.header} px-6 py-4 flex items-center justify-between border-b`}>
                                     <div className="flex items-center gap-3">
-                                        <div className={`w-10 h-10 rounded-xl bg-${color}-200 flex items-center justify-center`}>
-                                            <Package className={`w-5 h-5 text-${color}-700`} />
+                                        <div className={`w-10 h-10 rounded-xl ${theme.iconBg} flex items-center justify-center`}>
+                                            <Package className={`w-5 h-5 ${theme.iconText}`} />
                                         </div>
-                                        <h2 className={`text-lg font-bold text-${color}-900`}>{data.label}</h2>
+                                        <h2 className={`text-lg font-bold ${theme.titleText}`}>{data.label}</h2>
                                     </div>
                                     {!isEditing ? (
                                         <button onClick={() => iniciarEdicion(key, data)}

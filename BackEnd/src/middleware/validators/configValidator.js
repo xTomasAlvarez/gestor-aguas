@@ -1,18 +1,5 @@
-import { body, validationResult } from "express-validator";
-
-const manejarErroresValidacion = (req, res, next) => {
-    const errores = validationResult(req);
-    if (!errores.isEmpty()) {
-        return res.status(400).json({
-            message: "Datos de entrada inválidos.",
-            errores: errores.array().map(e => ({
-                campo: e.path,
-                mensaje: e.msg
-            }))
-        });
-    }
-    next();
-};
+import { body } from "express-validator";
+import { manejarErroresValidacion } from "./manejarErrores.js";
 
 export const validarActualizarConfig = [
     body("nombre")
@@ -22,12 +9,12 @@ export const validarActualizarConfig = [
         .isLength({ min: 2, max: 100 }).withMessage("El nombre debe tener entre 2 y 100 caracteres"),
     
     body("logo")
-        .optional()
+        .optional({ values: "null" })
         .isString().withMessage("El logo debe ser un texto")
-        .isURL().withMessage("El logo debe ser una URL válida"),
+        .isURL({ protocols: ["http", "https"], require_protocol: true }).withMessage("El logo debe ser una URL válida"),
 
     body("telefono")
-        .optional({ checkFalsy: true })
+        .optional({ values: "falsy" })
         .trim()
         .isString().withMessage("El teléfono debe ser un texto")
         .isLength({ min: 6, max: 20 }).withMessage("El teléfono debe tener entre 6 y 20 caracteres"),
@@ -35,6 +22,18 @@ export const validarActualizarConfig = [
     body("productos")
         .optional()
         .isArray().withMessage("Los productos deben ser un array"),
+
+    body("productos.*.key")
+        .if(body("productos").exists())
+        .isString().trim().notEmpty().withMessage("Cada producto debe tener una key válida"),
+
+    body("productos.*.label")
+        .if(body("productos").exists())
+        .isString().trim().notEmpty().withMessage("Cada producto debe tener un nombre válido"),
+
+    body("productos.*.precioDefault")
+        .if(body("productos").exists())
+        .isFloat({ min: 0 }).withMessage("El precioDefault debe ser mayor o igual a 0"),
 
     body("onboardingCompletado")
         .optional()

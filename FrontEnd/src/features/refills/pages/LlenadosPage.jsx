@@ -9,6 +9,7 @@ import toast from "react-hot-toast";
 import { formatPeso, groupByDay, formatFechaDia, filtrarPorTiempo, FILTRO_CONFIG, hoyLocal, isoToInputDate, prepararFechaBackend } from "@/shared/utils/format";
 import { inputCls, btnPrimary, btnSecondary } from "@/shared/styles/cls";
 import { useConfig } from "@/core/config/ConfigContext";
+import { normalizarTextoProducto } from "@/shared/utils/productos";
 
 // Conversores form ↔ modelo
 const llenadoToForm = (l, catProductos) => {
@@ -217,7 +218,10 @@ const LlenadosPage = () => {
     const dias       = Object.keys(porDia).sort().reverse();
     const labelCorto = FILTRO_CONFIG.find((f) => f.value === filtroTiempo)?.labelCorto || "";
     const acumulado  = filtrados.reduce((acc, l) => {
-        l.productos.forEach(({ producto, cantidad }) => { acc[producto] = (acc[producto] || 0) + cantidad; });
+        l.productos.forEach(({ producto, cantidad }) => {
+            const norm = normalizarTextoProducto(producto);
+            acc[norm] = (acc[norm] || 0) + cantidad;
+        });
         return acc;
     }, {});
 
@@ -229,13 +233,16 @@ const LlenadosPage = () => {
             </div>
 
             <div className="max-w-3xl mx-auto grid grid-cols-2 sm:grid-cols-3 gap-3 mb-6">
-                {productosBase.map(({ key, label }) => (
-                    <div key={key} className="bg-white border border-slate-200 rounded-2xl shadow-sm px-4 py-4 text-center">
-                        <p className="text-2xl font-extrabold text-slate-800">{acumulado[key] || 0}</p>
-                        <p className="text-xs text-slate-400 uppercase tracking-wider mt-1 capitalize">{labelCorto}</p>
-                        <p className="text-xs text-slate-600 mt-0.5 font-medium">{label}</p>
-                    </div>
-                ))}
+                {productosBase.map(({ key, label }) => {
+                    const cantidadAcumulada = acumulado[normalizarTextoProducto(label)] ?? acumulado[normalizarTextoProducto(key)] ?? 0;
+                    return (
+                        <div key={key} className="bg-white border border-slate-200 rounded-2xl shadow-sm px-4 py-4 text-center">
+                            <p className="text-2xl font-extrabold text-slate-800">{cantidadAcumulada}</p>
+                            <p className="text-xs text-slate-400 uppercase tracking-wider mt-1 capitalize">{labelCorto}</p>
+                            <p className="text-xs text-slate-600 mt-0.5 font-medium">{label}</p>
+                        </div>
+                    );
+                })}
             </div>
 
             <div className="max-w-3xl mx-auto bg-white rounded-2xl shadow-sm border border-slate-200 p-6 mb-6">

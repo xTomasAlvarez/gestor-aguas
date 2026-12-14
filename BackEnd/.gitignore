@@ -1,6 +1,5 @@
 # Gestor de paquetes
 node_modules/
-*lock.json
 
 # Registro de Cambios
 log/
@@ -16,6 +15,7 @@ log/
 # Compilacion de Proyecto
 build/
 dist/
+coverage/
 temp/
 *.temp
 logs/

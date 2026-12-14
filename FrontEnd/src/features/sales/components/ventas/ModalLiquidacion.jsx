@@ -3,6 +3,7 @@ import { Modal, Button, Stack, NumberInput, NativeSelect, Paper, Group, Text, Ch
 import CounterInput from "@/shared/components/CounterInput";
 import { registrarCobranza } from "@/features/sales/services/ventasService";
 import { formatPeso, formatFecha } from "@/shared/utils/format";
+import { clasificarEnvase } from "@/shared/utils/productos";
 import toast from "react-hot-toast";
 
 const ModalLiquidacion = ({ opened, onClose, clienteId, tickets, onExito }) => {
@@ -45,9 +46,8 @@ const ModalLiquidacion = ({ opened, onClose, clienteId, tickets, onExito }) => {
             const prestados = { bidones_20L: 0, bidones_12L: 0, sodas: 0 };
             
             itemsArr.forEach(item => {
-                if (item?.producto === "Bidon 20L") prestados.bidones_20L += (item?.cantidad || 0);
-                if (item?.producto === "Bidon 12L") prestados.bidones_12L += (item?.cantidad || 0);
-                if (item?.producto === "Soda") prestados.sodas += (item?.cantidad || 0);
+                const tipo = clasificarEnvase(item?.producto);
+                if (tipo) prestados[tipo] += (item?.cantidad || 0);
             });
             
             const devueltos = ticket?.envases_devueltos || { bidones_20L: 0, bidones_12L: 0, sodas: 0 };
@@ -131,7 +131,7 @@ const ModalLiquidacion = ({ opened, onClose, clienteId, tickets, onExito }) => {
         setEnviando(true);
 
         try {
-            const response = await registrarCobranza(payload);
+            await registrarCobranza(payload);
             toast.success("Liquidación múltiple registrada correctamente.");
             
             // Cerrar modal
@@ -144,7 +144,6 @@ const ModalLiquidacion = ({ opened, onClose, clienteId, tickets, onExito }) => {
         } catch (error) {
             const errorMsg = error.response?.data?.message || "Error crítico al procesar la cobranza.";
             toast.error(errorMsg);
-            alert(`Fallo en el servidor: ${errorMsg}`);
         } finally {
             setEnviando(false);
         }
@@ -227,9 +226,9 @@ const ModalLiquidacion = ({ opened, onClose, clienteId, tickets, onExito }) => {
 
                 {/* Configuración de pago - solo si hay tickets seleccionados */}
                 {ticketsSeleccionados.length > 0 && (
-                    <Paper withBorder radius="md" p="md" bg="slate.50">
+                    <Paper withBorder radius="md" p="md" bg="gray.0">
                         <Stack gap="sm">
-                            <Text size="sm" fw={700} c="slate.8">
+                            <Text size="sm" fw={700} c="dark.7">
                                 Distribución de Pagos ({selectedTickets.length} ticket{selectedTickets.length !== 1 ? 's' : ''})
                             </Text>
 

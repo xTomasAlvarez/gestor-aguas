@@ -1,23 +1,20 @@
-import { body, validationResult } from "express-validator";
-
-const manejarErroresValidacion = (req, res, next) => {
-    const errores = validationResult(req);
-    if (!errores.isEmpty()) {
-        return res.status(400).json({
-            message: "Datos de entrada inválidos.",
-            errores: errores.array().map(e => ({
-                campo: e.path,
-                mensaje: e.msg
-            }))
-        });
-    }
-    next();
-};
+import { body } from "express-validator";
+import { manejarErroresValidacion } from "./manejarErrores.js";
 
 export const validarCrearLlenado = [
     body("fecha")
         .notEmpty().withMessage("La fecha es obligatoria")
         .isISO8601().withMessage("La fecha debe ser un formato ISO válido"),
+
+    body("productos")
+        .optional()
+        .isArray({ min: 1 }).withMessage("Debe registrar al menos un producto"),
+    body("productos.*.producto")
+        .if(body("productos").exists())
+        .isString().trim().notEmpty().withMessage("El tipo de producto es obligatorio"),
+    body("productos.*.cantidad")
+        .if(body("productos").exists())
+        .isInt({ min: 1 }).withMessage("La cantidad debe ser entero >= 1"),
     
     body("bidones_20L")
         .optional()
@@ -42,6 +39,16 @@ export const validarActualizarLlenado = [
     body("fecha")
         .optional()
         .isISO8601().withMessage("La fecha debe ser un formato ISO válido"),
+
+    body("productos")
+        .optional()
+        .isArray({ min: 1 }).withMessage("Debe registrar al menos un producto"),
+    body("productos.*.producto")
+        .if(body("productos").exists())
+        .isString().trim().notEmpty().withMessage("El tipo de producto es obligatorio"),
+    body("productos.*.cantidad")
+        .if(body("productos").exists())
+        .isInt({ min: 1 }).withMessage("La cantidad debe ser entero >= 1"),
     
     body("bidones_20L")
         .optional()
@@ -60,8 +67,15 @@ export const validarActualizarLlenado = [
         .isFloat({ min: 0 }).withMessage("El costo total debe ser un número igual o mayor a 0"),
 
     body().custom((value, { req }) => {
-        const { fecha, bidones_20L, bidones_12L, sodas, costo_total } = req.body;
-        if (fecha === undefined && bidones_20L === undefined && bidones_12L === undefined && sodas === undefined && costo_total === undefined) {
+        const { fecha, productos, bidones_20L, bidones_12L, sodas, costo_total } = req.body;
+        if (
+            fecha === undefined &&
+            productos === undefined &&
+            bidones_20L === undefined &&
+            bidones_12L === undefined &&
+            sodas === undefined &&
+            costo_total === undefined
+        ) {
             throw new Error("Debe enviar al menos un campo para actualizar");
         }
         return true;

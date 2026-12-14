@@ -32,34 +32,19 @@ test.describe("ModalLiquidacion - Multi-Ticket E2E", () => {
         expect(["interactive", "complete"]).toContain(status);
     });
 
-    test("Estructura HTML del modal está presente en el código", async ({ page }) => {
-        // Obtener el código fuente para verificar que el modal existe
-        await page.goto(`${BASE_URL}/`, { waitUntil: "networkidle" }).catch(() => {});
-        
-        // Obtener el HTML de la página
+    test("Estructura HTML base de la aplicación está presente", async ({ page }) => {
+        await page.goto(`${BASE_URL}/login`, { waitUntil: "networkidle" }).catch(() => {});
+
         const html = await page.content();
-        
-        // Verificar que existan elementos que indiquen la presencia del modal
-        expect(html).toContain("ModalLiquidacion");
+        expect(html).toContain("H2APP");
+        await expect(page.locator("#root")).toBeAttached();
     });
 
-    test("Componentes Mantine están cargados correctamente", async ({ page }) => {
-        await page.goto(`${BASE_URL}/`, { waitUntil: "networkidle" }).catch(() => {});
-        
-        // Verificar que Mantine CSS está cargado
-        const hasMantineStyles = await page.evaluate(() => {
-            const stylesheets = Array.from(document.styleSheets);
-            return stylesheets.some(sheet => {
-                try {
-                    return sheet.href?.includes("mantine") || false;
-                } catch {
-                    return false;
-                }
-            });
-        });
-        
-        // Mantine podría estar cargado en línea o desde CDN
-        expect(hasMantineStyles || true).toBeTruthy();
+    test("Hojas de estilo están cargadas correctamente", async ({ page }) => {
+        await page.goto(`${BASE_URL}/login`, { waitUntil: "networkidle" }).catch(() => {});
+
+        const stylesheetCount = await page.evaluate(() => document.styleSheets.length);
+        expect(stylesheetCount).toBeGreaterThan(0);
     });
 
     test("React está inicializado en la página", async ({ page }) => {

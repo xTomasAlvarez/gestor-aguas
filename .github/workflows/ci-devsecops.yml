@@ -1,0 +1,190 @@
+name: CI & DevSecOps Pipeline
+
+on:
+  push:
+    branches: [main, develop, "fix/**", "feature/**"]
+  pull_request:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  secret-and-sca-scan:
+    name: DevSecOps — Secrets & SCA
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Secret scanning (Gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Dependency Review (PR Supply Chain Gate)
+        if: github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Audit production dependencies (BackEnd)
+        working-directory: BackEnd
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Audit production dependencies (FrontEnd)
+        working-directory: FrontEnd
+        run: npm audit --omit=dev --audit-level=high
+
+  frontend-lint-and-unit:
+    name: FrontEnd — Lint, Unit & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: FrontEnd/package-lock.json
+
+      - name: Install FrontEnd dependencies
+        working-directory: FrontEnd
+        run: npm ci
+
+      - name: Run ESLint
+        working-directory: FrontEnd
+        run: npm run lint
+
+      - name: Run Vitest unit tests with coverage
+        working-directory: FrontEnd
+        run: npm run test:coverage
+
+      - name: Build production PWA bundle
+        working-directory: FrontEnd
+        run: npm run build
+
+      - name: Upload FrontEnd coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-coverage
+          path: FrontEnd/coverage
+          if-no-files-found: ignore
+
+  backend-unit-and-integration:
+    name: BackEnd — Unit, Property & Integration
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: BackEnd/package-lock.json
+
+      - name: Install BackEnd dependencies
+        working-directory: BackEnd
+        run: npm ci
+
+      - name: Run Jest unit, property & API integration tests
+        working-directory: BackEnd
+        run: npm run test:coverage
+
+      - name: Upload BackEnd coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage
+          path: BackEnd/coverage
+          if-no-files-found: ignore
+
+  e2e-fullstack-and-headers:
+    name: E2E — Full-Stack Playwright & Security Headers
+    runs-on: ubuntu-latest
+    needs: [backend-unit-and-integration, frontend-lint-and-unit]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install BackEnd dependencies
+        working-directory: BackEnd
+        run: npm ci
+
+      - name: Install FrontEnd dependencies
+        working-directory: FrontEnd
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        working-directory: FrontEnd
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Playwright Full-Stack E2E tests
+        working-directory: FrontEnd
+        run: npm run test:e2e
+
+      - name: Verify security headers from BackEnd /api/health
+        run: |
+          node BackEnd/scripts/e2e-server.js &
+          SERVER_PID=$!
+          trap "kill $SERVER_PID || true" EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:3005/api/health >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          HEADERS=$(curl -sI http://localhost:3005/api/health)
+          echo "$HEADERS"
+          echo "$HEADERS" | grep -qi "x-content-type-options: nosniff"
+          echo "$HEADERS" | grep -qi "x-frame-options:"
+
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: FrontEnd/playwright-report
+          if-no-files-found: ignore
+
+  quality-gate:
+    name: DevSecOps Quality Gate
+    runs-on: ubuntu-latest
+    needs:
+      - secret-and-sca-scan
+      - frontend-lint-and-unit
+      - backend-unit-and-integration
+      - e2e-fullstack-and-headers
+    if: always()
+    steps:
+      - name: Evaluate all pipeline stages
+        run: |
+          if [ "${{ needs.secret-and-sca-scan.result }}" != "success" ] ||
+             [ "${{ needs.frontend-lint-and-unit.result }}" != "success" ] ||
+             [ "${{ needs.backend-unit-and-integration.result }}" != "success" ] ||
+             [ "${{ needs.e2e-fullstack-and-headers.result }}" != "success" ]; then
+            echo "Quality gate failed."
+            exit 1
+          fi
+          echo "All DevOps & DevSecOps checks passed."

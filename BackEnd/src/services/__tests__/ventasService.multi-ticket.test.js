@@ -185,10 +185,10 @@ describe("registrarCobranza - Multi-Ticket", () => {
         expect(resultado.ventas[0].monto_pagado).toBe(100);
         expect(resultado.ventas[0].estado).toBe("saldado");
         
-        // Ticket reciente obtiene 1 de sus 2 bidones (el tercero)
+        // Ticket reciente obtiene 1 de sus 2 bidones (el tercero) y queda saldado monetariamente
         expect(resultado.ventas[1].envases_devueltos.bidones_20L).toBe(1);
         expect(resultado.ventas[1].monto_pagado).toBe(100);
-        expect(resultado.ventas[1].estado).toBe("pago_parcial");
+        expect(resultado.ventas[1].estado).toBe("saldado");
     });
     
     it("debe hacer rollback si una transacción falla", async () => {
@@ -277,5 +277,63 @@ describe("registrarCobranza - Multi-Ticket", () => {
         expect(resultado.ventas[0].estado).toBe("saldado");
         expect(resultado.ventas[0].monto_pagado).toBe(100);
         expect(resultado.ventas[0].envases_devueltos.bidones_20L).toBe(2);
+    });
+
+    it("debe reconocer envases con tilde ('Bidón 20L', 'Bidón 12L') al liquidar", async () => {
+        const ventaConTilde = await Venta.create({
+            businessId: testBusinessId,
+            cliente: testClienteId,
+            items: [
+                { producto: "Bidón 20L", cantidad: 3, precio_unitario: 100, subtotal: 300 },
+                { producto: "Bidón 12L", cantidad: 2, precio_unitario: 50, subtotal: 100 }
+            ],
+            total: 400,
+            monto_pagado: 0,
+            estado: "pendiente"
+        });
+
+        await Cliente.findByIdAndUpdate(testClienteId, {
+            $inc: {
+                "deuda.saldo": 400,
+                "deuda.bidones_20L": 3,
+                "deuda.bidones_12L": 2
+            }
+        });
+
+        const resultado = await registrarCobranza({
+            clienteId: testClienteId,
+            ticketIds: [ventaConTilde._id],
+            pagos: [{ ticketId: ventaConTilde._id, monto: 200 }],
+            envasesDevueltos: { bidones_20L: 2, bidones_12L: 1, sodas: 0 },
+            metodoPago: "efectivo"
+        }, testBusinessId);
+
+        expect(resultado.ventas[0].envases_devueltos.bidones_20L).toBe(2);
+        expect(resultado.ventas[0].envases_devueltos.bidones_12L).toBe(1);
+        const clienteActualizado = await Cliente.findById(testClienteId);
+        expect(clienteActualizado.deuda.bidones_20L).toBe(1);
+        expect(clienteActualizado.deuda.bidones_12L).toBe(1);
+    });
+
+    it("debe rechazar si envasesDevueltos supera los envases pendientes reales", async () => {
+        const venta = await Venta.create({
+            businessId: testBusinessId,
+            cliente: testClienteId,
+            items: [{ producto: "Bidón 20L", cantidad: 2, precio_unitario: 100, subtotal: 200 }],
+            total: 200,
+            monto_pagado: 0,
+            estado: "pendiente",
+            envases_devueltos: { bidones_20L: 1, bidones_12L: 0, sodas: 0 }
+        });
+
+        await expect(
+            registrarCobranza({
+                clienteId: testClienteId,
+                ticketIds: [venta._id],
+                pagos: [{ ticketId: venta._id, monto: 100 }],
+                envasesDevueltos: { bidones_20L: 2, bidones_12L: 0, sodas: 0 },
+                metodoPago: "efectivo"
+            }, testBusinessId)
+        ).rejects.toThrow(/más bidones de 20L/i);
     });
 });

@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { obtenerInactivos, toggleEstadoCliente } from "@/features/customers/services/clienteService";
 import toast from "react-hot-toast";
 import { RotateCcw } from "lucide-react";
@@ -19,8 +19,13 @@ const ModalInactivos = ({ onReactivar }) => {
         finally { setCargando(false); }
     }, []);
 
+    const primeraCargaRef = useRef(true);
     useEffect(() => { cargar(); }, [cargar]);
     useEffect(() => {
+        if (primeraCargaRef.current) {
+            primeraCargaRef.current = false;
+            return;
+        }
         const t = setTimeout(() => cargar(busqueda), 350);
         return () => clearTimeout(t);
     }, [busqueda, cargar]);

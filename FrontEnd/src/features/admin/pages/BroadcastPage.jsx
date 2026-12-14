@@ -116,10 +116,17 @@ const BroadcastPage = () => {
 
         // En modo ráfaga: marcar como enviado y avanzar al siguiente
         if (rafagaActiva) {
-            setEnviados((prev) => new Set([...prev, cliente._id]));
-            const siguienteValido = encontrarSiguiente(idx + 1);
+            const nuevosEnviados = new Set([...enviados, cliente._id]);
+            setEnviados(nuevosEnviados);
+            const siguienteValido = encontrarSiguiente(idx + 1, nuevosEnviados);
             if (siguienteValido !== -1) {
                 setIndexActual(siguienteValido);
+                if (itemsPorPagina !== "Todos") {
+                    const paginaDestino = Math.floor(siguienteValido / itemsPorPagina) + 1;
+                    if (paginaDestino !== paginaActual) {
+                        setPaginaActual(paginaDestino);
+                    }
+                }
             } else {
                 toast.success("Rafaga completada. Todos los clientes contactados.");
                 setRafagaActiva(false);
@@ -127,10 +134,10 @@ const BroadcastPage = () => {
         }
     };
 
-    const encontrarSiguiente = (desde) => {
+    const encontrarSiguiente = (desde, enviadosSet = enviados) => {
         const lista = clientesFiltrados;
         for (let i = desde; i < lista.length; i++) {
-            if (!enviados.has(lista[i]._id) && (lista[i].telefono || "").replace(/\D/g, "")) return i;
+            if (!enviadosSet.has(lista[i]._id) && (lista[i].telefono || "").replace(/\D/g, "")) return i;
         }
         return -1;
     };
@@ -151,7 +158,7 @@ const BroadcastPage = () => {
         setIndexActual(0);
     };
 
-    if (usuario?.rol !== "admin") {
+    if (usuario?.rol !== "admin" && usuario?.rol !== "superadmin") {
         return (
             <div className="min-h-screen bg-slate-50 flex items-center justify-center px-4">
                 <div className="bg-white rounded-2xl shadow-sm border border-slate-200 px-8 py-10 text-center max-w-sm">
@@ -284,7 +291,7 @@ const BroadcastPage = () => {
 
                                 return (
                                     <li key={c._id}
-                                        ref={(el) => (itemRefs.current[idx] = el)}
+                                        ref={(el) => { itemRefs.current[globalIdx] = el; }}
                                         className={`px-5 py-4 flex items-center gap-4 transition-colors ${
                                             enviado       ? "bg-slate-50 opacity-60"  :
                                             esSiguiente   ? "bg-orange-50"            : ""

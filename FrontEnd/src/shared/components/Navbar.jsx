@@ -1,6 +1,6 @@
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { useState } from "react";
-import useSessionStore from "@/lib/stores/sessionStore";
+import { useState, useEffect, useRef } from "react";
+import { useAuth } from "@/core/auth/AuthContext";
 import { useConfig } from "@/core/config/ConfigContext";
 import ConfirmModal from "./ConfirmModal";
 
@@ -89,12 +89,31 @@ const NAV_LINKS = [
 
 const Navbar = () => {
     const { pathname }        = useLocation();
-            const { user: usuario, logout } = useSessionStore();
+    const { usuario, logout } = useAuth();
     const { config }          = useConfig();
     const navigate            = useNavigate();
     const [menuAbierto, setMenuAbierto] = useState(false);
     const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
     const [showUserMenuDesktop, setShowUserMenuDesktop] = useState(false);
+    const userMenuRef = useRef(null);
+
+    useEffect(() => {
+        if (!showUserMenuDesktop) return;
+        const onClickOutside = (e) => {
+            if (userMenuRef.current && !userMenuRef.current.contains(e.target)) {
+                setShowUserMenuDesktop(false);
+            }
+        };
+        const onKeyDown = (e) => {
+            if (e.key === "Escape") setShowUserMenuDesktop(false);
+        };
+        document.addEventListener("mousedown", onClickOutside);
+        document.addEventListener("keydown", onKeyDown);
+        return () => {
+            document.removeEventListener("mousedown", onClickOutside);
+            document.removeEventListener("keydown", onKeyDown);
+        };
+    }, [showUserMenuDesktop]);
 
     const isSuperAdmin = usuario?.rol === "superadmin";
     const isAdmin = usuario?.rol === "admin" || isSuperAdmin;
@@ -120,8 +139,8 @@ const Navbar = () => {
     const bottomNavLinks = navLinks.filter(l => bottomNavKeys.includes(l.to)).slice(0, 6);
     const drawerNavLinks = navLinks.filter(l => !bottomNavKeys.includes(l.to));
 
-            const handleLogout = () => {
-        logout();
+    const handleLogout = async () => {
+        await logout();
         navigate("/login", { replace: true });
     };
 
@@ -132,7 +151,7 @@ const Navbar = () => {
                 <nav className="w-full max-w-6xl bg-white/70 backdrop-blur-md border border-white/60 shadow-glass rounded-2xl pointer-events-auto transition-all">
                     <div className="px-4 sm:px-6 flex items-center justify-between h-16 gap-4 lg:gap-8">
                         {/* El min-w-0 en el padre permite que el truncate del hijo funcione correctamente evitando que rompa el flexbox */}
-                        <div className="relative flex-1 md:flex-none min-w-0">
+                        <div ref={userMenuRef} className="relative flex-1 md:flex-none min-w-0">
                             {/* Logo Mobile (Link a /clientes) */}
                             <Link to="/clientes" className="sm:hidden flex items-center gap-2.5 font-display font-bold text-lg tracking-tight text-slate-800 hover:text-blue-600 transition-colors w-full text-left pr-2 outline-none">
                                 <span className="w-8 h-8 shrink-0 rounded-xl bg-gradient-to-br from-blue-600 to-blue-800 flex items-center justify-center text-sm font-black text-white shadow-md">
@@ -191,6 +210,9 @@ const Navbar = () => {
 
                         {/* Mobile: Hamburger Menu Button */}
                         <button
+                            type="button"
+                            aria-label="Abrir menú de navegación"
+                            aria-expanded={menuAbierto}
                             className="sm:hidden flex items-center justify-center p-2 rounded-xl text-slate-600 hover:text-blue-600 bg-white/50 border border-white/60 shadow-sm transition-colors"
                             onClick={() => setMenuAbierto((p) => !p)}
                         >
@@ -239,7 +261,7 @@ const Navbar = () => {
 
             {/* ── BOTTOM TAB BAR (solo mobile) ───────────────────────── */}
             <div className="sm:hidden fixed bottom-4 left-0 right-0 z-40 px-4 w-full flex justify-center pointer-events-none">
-                <div className="w-full max-w-sm bg-white/80 backdrop-blur-md border border-white/60 shadow-glass rounded-2xl grid grid-cols-6 gap-1 px-1.5 py-1.5 pb-safe pointer-events-auto transition-all">
+                <div className={`w-full max-w-sm bg-white/80 backdrop-blur-md border border-white/60 shadow-glass rounded-2xl grid ${bottomNavLinks.length === 5 ? "grid-cols-5" : "grid-cols-6"} gap-1 px-1.5 py-1.5 pb-safe pointer-events-auto transition-all`}>
                     {bottomNavLinks.map((navItem) => {
                         const active  = pathname === navItem.to;
                         const NavIcon = navItem.Icon;

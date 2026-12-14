@@ -148,8 +148,6 @@ describe("Property 1: Preservación de Estructura de Payload", () => {
 describe("Property 2: Preservación de Validaciones de Formulario", () => {
     test("validación requiere ticketId", () => {
         const ticketId = null;
-        const montoAbonado = 1000;
-        const envases = { bidones_20L: 0, bidones_12L: 0, sodas: 0 };
 
         const esValido = ticketId !== null && ticketId !== undefined;
 
@@ -160,7 +158,7 @@ describe("Property 2: Preservación de Validaciones de Formulario", () => {
         fc.assert(
             fc.property(
                 ticketIdArb(),
-                (ticketId) => {
+                () => {
                     const montoAbonado = 0;
                     const envases = { bidones_20L: 0, bidones_12L: 0, sodas: 0 };
 

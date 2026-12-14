@@ -9,11 +9,6 @@ import { formatPeso, dayKey, hoyLocal, formatDate } from "@/shared/utils/format"
 // ── Helpers ────────────────────────────────────────────────────────────────
 const hoyStr = hoyLocal();
 
-const cantProd = (items, prodId) => {
-    const found = items?.find((i) => i.producto?._id === prodId);
-    return found ? found.cantidad : 0;
-};
-
 // ── Badge de método de pago ────────────────────────────────────────────────
 const MetodoBadge = ({ metodo, fechaSaldado }) => {
     if (metodo === "fiado" && fechaSaldado) {
@@ -40,10 +35,6 @@ const MetodoBadge = ({ metodo, fechaSaldado }) => {
 const TablaVentas = ({ ventas, ventasTotales }) => {
     const listaParaTotal = ventasTotales || ventas;
 
-    if (listaParaTotal.length === 0) return (
-        <p className="text-center py-8 text-sm text-slate-400">Sin ventas para este dia.</p>
-    );
-    
     const productosUnicos = useMemo(() => {
         const productosMap = new Map();
         listaParaTotal.forEach(v => {
@@ -58,6 +49,10 @@ const TablaVentas = ({ ventas, ventasTotales }) => {
         });
         return Array.from(productosMap.values()).sort();
     }, [listaParaTotal]);
+
+    if (listaParaTotal.length === 0) return (
+        <p className="text-center py-8 text-sm text-slate-400">Sin ventas para este dia.</p>
+    );
 
     const cantProdNormalizado = (items, prodNombre) => {
         const normalizedProd = prodNombre.trim().toLowerCase().replace('bidón', 'bidon');
@@ -76,7 +71,10 @@ const TablaVentas = ({ ventas, ventasTotales }) => {
     const totalTransferencia = listaParaTotal
         .filter(v => v.metodo_pago === "transferencia")
         .reduce((acc, v) => acc + (v.monto_pagado ?? v.total), 0);
-    const totalGeneral = totalEfectivo + totalTransferencia;
+    const totalFiadoPagado = listaParaTotal
+        .filter(v => v.metodo_pago === "fiado")
+        .reduce((acc, v) => acc + (v.monto_pagado ?? 0), 0);
+    const totalGeneral = totalEfectivo + totalTransferencia + totalFiadoPagado;
     const totalSaldo = listaParaTotal.reduce((acc, v) => acc + Math.max(0, v.total - (v.monto_pagado ?? v.total)), 0);
 
     return (
@@ -296,9 +294,15 @@ const TablaCobranzas = ({ cobranzas }) => {
 };
 
 // ── SECCIÓN 2 Derecha: Arqueo de caja ────────────────────────────────────
+const calcularPagoInicialFiados = (ventas) =>
+    ventas
+        .filter((v) => v.metodo_pago === "fiado")
+        .reduce((acc, v) => acc + (v.pago_inicial ?? 0), 0);
+
 const ArqueoCaja = ({ ventas, gastos, cobranzas }) => {
-    // Ingresos Ventas del dia (ignorando "fiado" para el cálculo de caja en efectivo/transferencia)
+    // Ingresos Ventas del dia (efectivo/transferencia + abono inicial en efectivo de ventas fiado)
     let ingresosEfectivo      = ventas.filter((v) => v.metodo_pago === "efectivo").reduce((acc, v) => acc + (v.monto_pagado ?? v.total), 0);
+    ingresosEfectivo         += calcularPagoInicialFiados(ventas);
     let ingresosTransferencia = ventas.filter((v) => v.metodo_pago === "transferencia").reduce((acc, v) => acc + (v.monto_pagado ?? v.total), 0);
     // Para fiado solo llevamos cuenta de lo pendiente (monto no cobrado / histórico)
     const pendienteFiado      = ventas.filter((v) => v.metodo_pago === "fiado").reduce((acc, v) => acc + Math.max(0, v.total - (v.monto_pagado ?? 0)), 0);
@@ -466,8 +470,9 @@ const PlanillaPage = () => {
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-6">
                     {(() => {
                         const ingresosVentas = ventasDia.filter(v => v.metodo_pago !== "fiado").reduce((acc, v) => acc + (v.monto_pagado ?? v.total), 0);
+                        const ingresosFiadoInicial = calcularPagoInicialFiados(ventasDia);
                         const ingresosCobranzas = cobranzasDia.reduce((acc, c) => acc + c.monto, 0);
-                        const totalIngresos = ingresosVentas + ingresosCobranzas;
+                        const totalIngresos = ingresosVentas + ingresosFiadoInicial + ingresosCobranzas;
 
                         return [
                             { label: "Ventas",    valor: ventasDia.length,  sufijo: "entregas",    color: "text-slate-800" },

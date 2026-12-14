@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useMemo } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import usePagination from "@/shared/hooks/usePagination";
 import {
     obtenerClientes, crearCliente, actualizarCliente, eliminarCliente
@@ -35,8 +35,13 @@ const ClientesPage = () => {
         finally { setCargando(false); }
     }, []);
 
+    const primeraCargaBusquedaRef = useRef(true);
     useEffect(() => { cargar(); }, [cargar]);
     useEffect(() => {
+        if (primeraCargaBusquedaRef.current) {
+            primeraCargaBusquedaRef.current = false;
+            return;
+        }
         const t = setTimeout(() => cargar(busqueda), 350);
         return () => clearTimeout(t);
     }, [busqueda, cargar]);
@@ -89,7 +94,7 @@ const ClientesPage = () => {
         const tid = toast.loading("Actualizando...");
         try {
             const { data } = await actualizarCliente(editando._id, form);
-            setClientes((p) => p.map((c) => (c._id === data._id ? data : c)));
+            setClientes((p) => p.map((c) => (c._id === data._id ? { ...data, saldo_pendiente: data.saldo_pendiente ?? c.saldo_pendiente ?? 0 } : c)));
             setEditando(null);
             toast.success("Cliente actualizado.", { id: tid });
         } catch (err) {

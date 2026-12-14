@@ -6,10 +6,16 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
+lint.json
+lint.txt
+lint_output.txt
+playwright-report/
+test-results/
 
 node_modules
 dist
 dist-ssr
+coverage/
 *.local
 
 # Editor directories and files

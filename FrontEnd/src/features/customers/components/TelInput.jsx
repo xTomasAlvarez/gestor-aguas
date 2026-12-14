@@ -32,9 +32,15 @@ const TelInput = ({ value, onChange }) => {
             for (const pref of PREFIJOS) {
                 if (value.startsWith(pref.value)) {
                     const resto = value.slice(pref.value.length);
+                    let areaLen = 3;
+                    if (resto.startsWith("11")) {
+                        areaLen = 2; // AMBA (CABA + GBA)
+                    } else if (resto.length >= 10) {
+                        areaLen = 4; // Localidades con código de área de 4 dígitos
+                    }
                     setPrefijo(pref.value);
-                    setArea(resto.slice(0, 3));
-                    setNumero(resto.slice(3));
+                    setArea(resto.slice(0, areaLen));
+                    setNumero(resto.slice(areaLen));
                     return;
                 }
             }

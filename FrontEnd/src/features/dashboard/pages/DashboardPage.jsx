@@ -236,7 +236,6 @@ const DashboardPage = () => {
         let isSubscribed = true;
 
         if (tiempo === "año") {
-            setCargando(true);
             getAnnualStats(anioSel)
                 .then(res => {
                     if (!isSubscribed) return;

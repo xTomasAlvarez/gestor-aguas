@@ -4,7 +4,11 @@ const CanvasWaterTrail = () => {
     const canvasRef = useRef(null);
 
     useEffect(() => {
+        if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+            return;
+        }
         const canvas = canvasRef.current;
+        if (!canvas) return;
         const ctx = canvas.getContext("2d");
         
         // Manejo del resize de pantalla
@@ -110,16 +114,18 @@ const CanvasWaterTrail = () => {
         let animationFrameId;
 
         const render = () => {
-            // Efecto de rastro (Trail Effect):
-            // En vez de borrar todo el canvas, dibujamos un rectángulo del color de fondo (slate-50) 
-            // con un 5% de opacidad. Esto borra parcialmente el frame anterior dejando una estela más larga.
-            ctx.fillStyle = "rgba(248, 250, 252, 0.05)"; // slate-50 con opacidad 0.05
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            if (!document.hidden) {
+                // Efecto de rastro (Trail Effect):
+                // En vez de borrar todo el canvas, dibujamos un rectángulo del color de fondo (slate-50) 
+                // con un 5% de opacidad. Esto borra parcialmente el frame anterior dejando una estela más larga.
+                ctx.fillStyle = "rgba(248, 250, 252, 0.05)"; // slate-50 con opacidad 0.05
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-            particles.forEach(p => {
-                p.update();
-                p.draw();
-            });
+                particles.forEach(p => {
+                    p.update();
+                    p.draw();
+                });
+            }
 
             animationFrameId = requestAnimationFrame(render);
         };

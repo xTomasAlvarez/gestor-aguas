@@ -1,7 +1,7 @@
-import useSessionStore from "@/lib/stores/sessionStore";
+import { useAuth } from "@/core/auth/AuthContext";
 
 const SuspendedPage = () => {
-    const logout = useSessionStore(state => state.logout);
+    const { logout } = useAuth();
 
     return (
         <div className="min-h-screen bg-slate-950 flex items-center justify-center px-4">

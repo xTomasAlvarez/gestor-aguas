@@ -25,6 +25,7 @@ import logger from "./src/config/logger.js";
 
 // ── Inicialización de Express ──────────────────────────────────────────────
 const app = express();
+app.set("trust proxy", 1);
 
 // ── 1. Configuración Dinámica y Crítica de CORS ───────────────────────────
 const corsOptions = {
@@ -53,7 +54,13 @@ app.use(cors(corsOptions));
 if (process.env.NODE_ENV === "production") {
     app.use((req, res, next) => {
         if (req.headers["x-forwarded-proto"] !== "https") {
-            return res.redirect(301, `https://${req.headers.host}${req.url}`);
+            const rawHost = String(req.headers.host || "");
+            const validHost = /^[a-zA-Z0-9.-]+(:\d+)?$/.test(rawHost) ? rawHost : null;
+            if (!validHost) {
+                return res.status(400).json({ message: "Host inválido." });
+            }
+            const safeUrl = req.originalUrl.startsWith("//") ? "/" : req.originalUrl;
+            return res.redirect(301, `https://${validHost}${safeUrl}`);
         }
         next();
     });
@@ -64,11 +71,16 @@ app.use(helmet());
 app.use(express.json({ limit: "1mb" }));
 app.use(cookieParser());
 
+const BLOCKED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 app.use((req, res, next) => {
     const sanitize = (obj) => {
+        if (Array.isArray(obj)) {
+            obj.forEach(sanitize);
+            return;
+        }
         if (obj && typeof obj === "object") {
             for (const key of Object.keys(obj)) {
-                if (/^\$/.test(key)) {
+                if (key.startsWith("$") || BLOCKED_KEYS.has(key)) {
                     delete obj[key];
                 } else {
                     sanitize(obj[key]);
@@ -83,7 +95,7 @@ app.use((req, res, next) => {
 
 const limiterGlobal = rateLimit({
     windowMs: 15 * 60 * 1000, // 15 minutos
-    max: 100,
+    max: 600,
     message: { message: "Demasiadas peticiones desde esta IP. Inténtalo más tarde." },
     standardHeaders: true,
     legacyHeaders: false,
@@ -97,6 +109,10 @@ app.use(morgan(morganFormat, {
 }));
 
 // ── Rutas de la API ──────────────────────────────────────────────
+app.get("/api/health", (_req, res) => {
+    res.status(200).json({ status: "ok", timestamp: new Date().toISOString() });
+});
+
 app.use("/api/auth",     authRoutes);
 app.use("/api/clientes",  proteger, checkStatus, clientesRoutes);
 app.use("/api/ventas",    proteger, checkStatus, ventasRoutes);
@@ -107,5 +123,28 @@ app.use("/api/admin",     proteger, checkStatus, adminRoutes);
 app.use("/api/config",    proteger, checkStatus, configRoutes);
 app.use("/api/inventario", proteger, checkStatus, inventarioRoutes);
 app.use("/api/superadmin", proteger, soloSuperAdmin, superAdminRoutes);
+
+// ── Manejo global de 404 y errores ─────────────────────────────────────────
+app.use((req, res) => {
+    res.status(404).json({ message: "Ruta no encontrada." });
+});
+
+app.use((err, req, res, _next) => {
+    if (err?.message === "Acceso bloqueado por políticas de CORS") {
+        return res.status(403).json({ message: err.message });
+    }
+    const status = err?.status || err?.statusCode || 500;
+    if (status >= 500) {
+        logger.error("Unhandled error", {
+            message: err?.message,
+            stack: err?.stack,
+            path: req.originalUrl,
+        });
+    }
+    const message = status >= 500 && process.env.NODE_ENV === "production"
+        ? "Error interno del servidor."
+        : (err?.message || "Error interno del servidor.");
+    res.status(status).json({ message });
+});
 
 export default app;

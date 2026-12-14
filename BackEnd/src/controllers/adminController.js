@@ -13,7 +13,7 @@ export const listarUsuarios = async (req, res) => {
 // ── PATCH /api/admin/usuarios/:id/activo ──────────────────────────────────
 export const toggleActivo = async (req, res) => {
     try {
-        const resultado = await AdminService.toggleActivo(req.params.id, req.usuario.businessId);
+        const resultado = await AdminService.toggleActivo(req.params.id, req.usuario.businessId, req.usuario._id);
         res.json(resultado);
     } catch (error) {
         res.status(error.status || 500).json({ message: error.message });

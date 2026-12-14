@@ -66,4 +66,31 @@ const user = new User({
     expect(response.headers['set-cookie'][0]).toMatch(/token=/);
     expect(response.body.usuario.email).toBe('test@example.com');
   });
+
+  it('should immediately block deactivated user with valid JWT cookie (Kill Switch)', async () => {
+    const business = new Empresa({ nombre: 'Kill Switch Biz' });
+    await business.save();
+
+    const user = new User({
+      nombre: 'Empleado Activo',
+      email: 'kill@example.com',
+      password: 'password123',
+      rol: 'empleado',
+      activo: true,
+      businessId: business._id,
+    });
+    await user.save();
+
+    const agent = request.agent(app);
+    const loginRes = await agent
+      .post('/api/auth/login')
+      .send({ email: 'kill@example.com', password: 'password123' });
+    expect(loginRes.status).toBe(200);
+
+    // Desactivar usuario en caliente desde BD (simula admin desactivando al empleado)
+    await User.findByIdAndUpdate(user._id, { activo: false });
+
+    const blockedRes = await agent.get('/api/clientes');
+    expect(blockedRes.status).toBe(401);
+  });
 });

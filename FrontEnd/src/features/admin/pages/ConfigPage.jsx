@@ -9,6 +9,7 @@ import {
 import ConfirmModal from "@/shared/components/ConfirmModal";
 import toast from "react-hot-toast";
 import { inputCls, btnPrimary } from "@/shared/styles/cls";
+import { canonicalProductKey } from "@/shared/utils/productos";
 
 // ── Componentes auxiliares ────────────────────────────────────────────────
 const EstadoBadge = ({ activo }) => (
@@ -176,6 +177,9 @@ const TabCatalogo = () => {
     const setItem = (index, field, value) => {
         const nuevos = [...productos];
         nuevos[index][field] = value;
+        if (field === "label" && String(nuevos[index].key || "").startsWith("prod_")) {
+            nuevos[index].key = canonicalProductKey(value, nuevos[index].key);
+        }
         setProductos(nuevos);
     };
 
@@ -357,6 +361,7 @@ const TabPersonal = () => {
 const ConfigPage = () => {
     const { usuario } = useAuth();
     const [empresa, setEmpresa] = useState(null);
+    const [cargandoEmpresa, setCargandoEmpresa] = useState(true);
     const [tabList, setTabList] = useState("identidad");
     
     const [creandoEmpresa, setCreandoEmpresa] = useState(false);
@@ -364,8 +369,17 @@ const ConfigPage = () => {
 
     // Setup inicial de admin: carga la empresa, si la tiene
     useEffect(() => {
-        if (usuario?.rol !== "admin" && usuario?.rol !== "superadmin") return;
-        obtenerEmpresa().then(({ data }) => setEmpresa(data)).catch(() => {});
+        if (usuario?.rol !== "admin" && usuario?.rol !== "superadmin") {
+            setCargandoEmpresa(false);
+            return;
+        }
+        let mounted = true;
+        setCargandoEmpresa(true);
+        obtenerEmpresa()
+            .then(({ data }) => { if (mounted) setEmpresa(data); })
+            .catch(() => {})
+            .finally(() => { if (mounted) setCargandoEmpresa(false); });
+        return () => { mounted = false; };
     }, [usuario]);
 
     const handleCrearEmpresa = async (e) => {
@@ -403,7 +417,11 @@ const ConfigPage = () => {
                 </div>
 
                 {/* Si no tiene empresa (el admin original post-migración) */}
-                {!empresa ? (
+                {cargandoEmpresa ? (
+                    <div className="bg-white rounded-2xl shadow-sm border border-slate-200 px-6 py-12 text-center text-sm text-slate-400">
+                        Cargando configuración...
+                    </div>
+                ) : !empresa ? (
                     <div className="bg-white rounded-2xl shadow-sm border border-blue-200 px-6 py-8 text-center max-w-lg mx-auto">
                         <div className="mx-auto w-16 h-16 rounded-full bg-blue-50 flex items-center justify-center mb-4">
                             <svg viewBox="0 0 24 24" fill="none" strokeWidth={2} className="w-8 h-8 text-blue-600">

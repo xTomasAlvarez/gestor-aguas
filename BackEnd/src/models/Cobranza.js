@@ -41,6 +41,9 @@ const cobranzaSchema = new Schema(
     }
 );
 
+cobranzaSchema.index({ businessId: 1, fecha: -1 });
+cobranzaSchema.index({ businessId: 1, venta: 1 });
+
 const Cobranza = model("Cobranza", cobranzaSchema);
 
 export default Cobranza;

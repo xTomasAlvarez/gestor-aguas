@@ -1,6 +1,14 @@
 import jwt     from "jsonwebtoken";
+import crypto  from "node:crypto";
 import Usuario from "../models/Usuario.js";
 import Empresa from "../models/Empresa.js";
+
+const compararSecretoSeguro = (a, b) => {
+    if (typeof a !== "string" || typeof b !== "string" || !a || !b) return false;
+    const hashA = crypto.createHash("sha256").update(a).digest();
+    const hashB = crypto.createHash("sha256").update(b).digest();
+    return crypto.timingSafeEqual(hashA, hashB);
+};
 
 // ── Helpers privados ───────────────────────────────────────────────────────
 
@@ -68,7 +76,7 @@ export const registrar = async (body) => {
     }
 
     // ── CASO B: crear empresa nueva como admin ─────────────────────────────
-    if (!masterCode || masterCode !== process.env.MASTER_ADMIN_CODE) {
+    if (!compararSecretoSeguro(masterCode, process.env.MASTER_ADMIN_CODE)) {
         const err = new Error("No tienes autorización para crear una empresa.");
         err.status = 403;
         throw err;

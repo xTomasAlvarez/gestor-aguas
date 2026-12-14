@@ -2,3 +2,5 @@
 .agents/
 .kiro/
 .vscode/
+test-phase1-output.txt
+coverage/

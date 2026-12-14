@@ -11,7 +11,13 @@ export const listarUsuarios = async (businessId) => {
 
 // ── toggleActivo ───────────────────────────────────────────────────────────
 // Alterna el campo 'activo' del usuario validando que pertenezca a la empresa.
-export const toggleActivo = async (usuarioId, businessId) => {
+export const toggleActivo = async (usuarioId, businessId, adminId) => {
+    if (adminId && String(usuarioId) === String(adminId)) {
+        const err = new Error("No podés desactivar tu propia cuenta.");
+        err.status = 400;
+        throw err;
+    }
+
     const usuario = await Usuario.findOne({ _id: usuarioId, businessId }).select("-password");
     if (!usuario) {
         const err = new Error("Usuario no encontrado en tu empresa.");

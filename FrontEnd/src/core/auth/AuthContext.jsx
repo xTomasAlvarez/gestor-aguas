@@ -3,28 +3,34 @@ import api, { setLogoutFn } from "@/core/http/api";
 import { logoutService } from "@/core/auth/services/authService";
 import useSessionStore from "@/lib/stores/sessionStore";
 
-
 const AuthContext = createContext(null);
+
+const limpiarCachesYSesion = () => {
+    useSessionStore.setState({ token: null, user: null, isAuthenticated: false });
+    if (typeof caches !== "undefined") {
+        caches.delete("api-cache").catch(() => {});
+    }
+};
 
 export const AuthProvider = ({ children }) => {
     const [usuario, setUsuario] = useState(null);
     const [cargandoAuth, setCargandoAuth] = useState(true); // Bloquea la app hasta validar la sesión
 
-    const login = useCallback((usuario) => {
-        setUsuario(usuario);
+    const login = useCallback((u) => {
+        setUsuario(u);
+        useSessionStore.getState().login(null, u);
     }, []);
 
     const logout = useCallback(async () => {
-        if (usuario) { // Solo intentar desloguear si hay un usuario
-            try {
-                await logoutService();
-            } catch (error) {
-                console.error("Fallo al intentar cerrar sesión en el backend:", error);
-            } finally {
-                setUsuario(null);
-            }
+        try {
+            await logoutService();
+        } catch (error) {
+            console.error("Fallo al intentar cerrar sesión en el backend:", error);
+        } finally {
+            setUsuario(null);
+            limpiarCachesYSesion();
         }
-    }, [usuario]);
+    }, []);
 
     // Inyecta una versión estable del `logout` en el interceptor de Axios
     useEffect(() => {
@@ -32,15 +38,15 @@ export const AuthProvider = ({ children }) => {
             try {
                 await logoutService();
             } catch (error) {
-                 console.error("Fallo al intentar cerrar sesión en el backend (interceptor):", error);
+                console.error("Fallo al intentar cerrar sesión en el backend (interceptor):", error);
             } finally {
                 setUsuario(null);
+                limpiarCachesYSesion();
             }
         };
         setLogoutFn(() => stableLogout);
         return () => setLogoutFn(null);
     }, []);
-
 
     // Verifica si hay una sesión activa en el Backend al cargar la app
     useEffect(() => {
@@ -56,10 +62,12 @@ export const AuthProvider = ({ children }) => {
                 const { data } = await api.get("/auth/me");
                 if (mounted) {
                     setUsuario(data.usuario);
+                    useSessionStore.getState().login(null, data.usuario);
                 }
-            } catch (err) {
+            } catch {
                 if (mounted) {
                     setUsuario(null);
+                    limpiarCachesYSesion();
                 }
             } finally {
                 if (mounted) {

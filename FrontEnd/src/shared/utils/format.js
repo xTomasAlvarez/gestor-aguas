@@ -25,9 +25,16 @@ export const prepararFechaBackend = (fechaStr) => {
     if (!fechaStr) return undefined;
     if (fechaStr.includes("T")) return fechaStr;
     const [y, m, d] = fechaStr.split("-").map(Number);
-    const date = new Date();
-    date.setFullYear(y, m - 1, d);
-    return date.toISOString();
+    const ahora = new Date();
+    const utcDayMatches =
+        ahora.getUTCFullYear() === y &&
+        ahora.getUTCMonth() + 1 === m &&
+        ahora.getUTCDate() === d;
+    if (fechaStr === hoyLocal() && utcDayMatches) {
+        return ahora.toISOString();
+    }
+    // 15:00 UTC equivale a 12:00 ART (UTC-3), manteniendo el mismo día calendario en ambos husos
+    return new Date(Date.UTC(y, m - 1, d, 15, 0, 0)).toISOString();
 };
 
 export const formatFecha = (iso) =>

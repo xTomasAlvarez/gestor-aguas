@@ -26,7 +26,8 @@ api.interceptors.response.use(
         }
 
         // Token expirado o sesión inválida → desloguear
-        if (status === 401 && error.config.url !== "/auth/logout") {
+        const url = error.config?.url || "";
+        if (status === 401 && url !== "/auth/logout" && url !== "/auth/me" && url !== "/auth/login") {
             // Solo actuar si el usuario *creía* que estaba logueado
             if (_logoutFn) {
                 _logoutFn();

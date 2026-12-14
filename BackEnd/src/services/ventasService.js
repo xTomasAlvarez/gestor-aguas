@@ -2,30 +2,68 @@ import mongoose from "mongoose";
 import Venta   from "../models/Venta.js";
 import Cliente from "../models/Cliente.js";
 import Cobranza from "../models/Cobranza.js";
-import { construirIncDeuda, saldoPendiente, construirIncDevolucionEnvases } from "../helpers/deuda.js";
+import {
+    construirIncDeuda,
+    saldoPendiente,
+    construirIncDevolucionEnvases,
+    calcularEnvasesPrestados,
+    aplicarDeltaDeudaCliente,
+} from "../helpers/deuda.js";
+
+const calcularEstadoVenta = (total, montoPagado, esCobranzaPura) => {
+    if (esCobranzaPura || saldoPendiente(total, montoPagado) === 0) return "saldado";
+    if (montoPagado > 0) return "pago_parcial";
+    return "pendiente";
+};
 
 // ── crearVenta ─────────────────────────────────────────────────────────────
 export const crearVenta = async (body, businessId) => {
-    const { metodo_pago, items = [], cliente: clienteId, total = 0, monto_pagado = 0, fecha } = body;
+    const {
+        metodo_pago = "efectivo",
+        items = [],
+        cliente: clienteId,
+        total = 0,
+        monto_pagado = 0,
+        descuento = 0,
+        fecha,
+    } = body;
+
+    const clienteExiste = await Cliente.exists({ _id: clienteId, businessId });
+    if (!clienteExiste) {
+        const err = new Error("Cliente no encontrado.");
+        err.status = 404;
+        throw err;
+    }
+
     const esCobranzaPura = items.length === 0;
+    const incCliente = {};
 
     if (esCobranzaPura) {
-        await Cliente.findOneAndUpdate(
-            { _id: clienteId, businessId },
-            { $inc: { "deuda.saldo": -Math.abs(monto_pagado) } }
-        );
+        incCliente["deuda.saldo"] = -Math.abs(monto_pagado);
     } else {
         if (metodo_pago === "fiado") {
-            const incDeuda = construirIncDeuda(items, 1);
-            await Cliente.findOneAndUpdate({ _id: clienteId, businessId }, { $inc: incDeuda });
+            Object.assign(incCliente, construirIncDeuda(items, 1));
         }
         const saldo = saldoPendiente(total, monto_pagado);
         if (saldo > 0) {
-            await Cliente.findOneAndUpdate({ _id: clienteId, businessId }, { $inc: { "deuda.saldo": saldo } });
+            incCliente["deuda.saldo"] = saldo;
         }
     }
 
-    const payload = { ...body, businessId };
+    if (Object.keys(incCliente).length > 0) {
+        await aplicarDeltaDeudaCliente(Cliente, clienteId, businessId, incCliente);
+    }
+
+    const payload = {
+        cliente: clienteId,
+        items,
+        descuento,
+        total,
+        metodo_pago,
+        monto_pagado,
+        estado: calcularEstadoVenta(total, monto_pagado, esCobranzaPura),
+        businessId,
+    };
     if (fecha) payload.fecha = new Date(fecha);
 
     return await Venta.create(payload);
@@ -43,25 +81,49 @@ export const obtenerVentas = async (businessId, fechaStr) => {
         filtroVentas.fecha = { $gte: inicio, $lte: fin };
     }
 
-    const ventas = await Venta.find(filtroVentas)
+    const ventasDocs = await Venta.find(filtroVentas)
         .populate("cliente", "nombre direccion")
         .sort({ fecha: -1 });
 
     if (fechaStr) {
         const inicio = new Date(`${fechaStr}T00:00:00.000Z`);
         const fin = new Date(`${fechaStr}T23:59:59.999Z`);
-        const cobranzasExtra = await Cobranza.find({
-            businessId,
-            fecha: { $gte: inicio, $lte: fin }
-        })
-        .populate("cliente", "nombre direccion")
-        .populate("venta", "fecha")
-        .sort({ fecha: -1 });
+        const ventaIds = ventasDocs.map(v => v._id);
+
+        const [cobranzasExtra, cobrosPorVenta] = await Promise.all([
+            Cobranza.find({
+                businessId,
+                fecha: { $gte: inicio, $lte: fin }
+            })
+            .populate("cliente", "nombre direccion")
+            .populate("venta", "fecha")
+            .sort({ fecha: -1 }),
+            ventaIds.length > 0
+                ? Cobranza.aggregate([
+                    {
+                        $match: {
+                            businessId: businessId instanceof mongoose.Types.ObjectId
+                                ? businessId
+                                : new mongoose.Types.ObjectId(businessId),
+                            venta: { $in: ventaIds },
+                        },
+                    },
+                    { $group: { _id: "$venta", totalCobradoPosterior: { $sum: "$monto" } } },
+                ])
+                : Promise.resolve([]),
+        ]);
+
+        const cobMap = new Map(cobrosPorVenta.map(c => [String(c._id), c.totalCobradoPosterior || 0]));
+        const ventas = ventasDocs.map(v => {
+            const obj = v.toObject();
+            obj.pago_inicial = Math.max(0, (obj.monto_pagado || 0) - (cobMap.get(String(obj._id)) || 0));
+            return obj;
+        });
 
         return { ventas, cobranzasExtra };
     }
 
-    return ventas;
+    return ventasDocs;
 };
 
 // ── obtenerVentaPorId ──────────────────────────────────────────────────────
@@ -87,50 +149,93 @@ export const actualizarVenta = async (ventaId, body, businessId) => {
         throw err;
     }
 
+    const nuevoMetodo   = body.metodo_pago !== undefined ? body.metodo_pago : ventaOriginal.metodo_pago;
+    const nuevosItems   = body.items       !== undefined ? body.items       : ventaOriginal.items;
+    const nuevoClienteId = body.cliente    !== undefined ? body.cliente     : ventaOriginal.cliente;
+    const nuevoTotal    = body.total       !== undefined ? body.total       : ventaOriginal.total;
+    const nuevoPagado   = body.monto_pagado !== undefined ? body.monto_pagado : ventaOriginal.monto_pagado;
+    const nuevoDescuento = body.descuento  !== undefined ? body.descuento   : ventaOriginal.descuento;
+    const nuevaFecha    = body.fecha       !== undefined ? new Date(body.fecha) : ventaOriginal.fecha;
+
+    if (String(nuevoClienteId) !== String(ventaOriginal.cliente)) {
+        const clienteValido = await Cliente.exists({ _id: nuevoClienteId, businessId });
+        if (!clienteValido) {
+            const err = new Error("Cliente no encontrado.");
+            err.status = 404;
+            throw err;
+        }
+    }
+
     const esCobranzaOriginal = ventaOriginal.items.length === 0;
 
-    // Paso 1: Revertir deuda ORIGINAL
+    // Paso 1: Revertir deuda ORIGINAL (solo lo pendiente sin devolver)
+    const incOrig = {};
     if (esCobranzaOriginal) {
-        await Cliente.findByIdAndUpdate(ventaOriginal.cliente, {
-            $inc: { "deuda.saldo": Math.abs(ventaOriginal.monto_pagado || 0) },
-        });
+        incOrig["deuda.saldo"] = Math.abs(ventaOriginal.monto_pagado || 0);
     } else {
         if (ventaOriginal.metodo_pago === "fiado") {
-            const incReversion = construirIncDeuda(ventaOriginal.items, -1);
-            await Cliente.findByIdAndUpdate(ventaOriginal.cliente, { $inc: incReversion });
+            const prestadosOrig = calcularEnvasesPrestados(ventaOriginal.items);
+            const devOrig = ventaOriginal.envases_devueltos || {};
+            const pend20 = Math.max(0, prestadosOrig.bidones_20L - (devOrig.bidones_20L || 0));
+            const pend12 = Math.max(0, prestadosOrig.bidones_12L - (devOrig.bidones_12L || 0));
+            const pendSo = Math.max(0, prestadosOrig.sodas - (devOrig.sodas || 0));
+            if (pend20) incOrig["deuda.bidones_20L"] = -pend20;
+            if (pend12) incOrig["deuda.bidones_12L"] = -pend12;
+            if (pendSo) incOrig["deuda.sodas"] = -pendSo;
         }
         const saldoOrig = saldoPendiente(ventaOriginal.total, ventaOriginal.monto_pagado);
         if (saldoOrig > 0) {
-            await Cliente.findByIdAndUpdate(ventaOriginal.cliente, { $inc: { "deuda.saldo": -saldoOrig } });
+            incOrig["deuda.saldo"] = -saldoOrig;
         }
+    }
+    if (Object.keys(incOrig).length > 0) {
+        await aplicarDeltaDeudaCliente(Cliente, ventaOriginal.cliente, businessId, incOrig);
     }
 
     // Paso 2: Aplicar deuda NUEVA
-    const { metodo_pago: nuevoMetodo, items: nuevosItems = [], cliente: nuevoClienteId, total: nuevoTotal = 0, monto_pagado: nuevoPagado = 0 } = body;
-    const clienteTarget   = nuevoClienteId || ventaOriginal.cliente;
     const esCobranzaNueva = nuevosItems.length === 0;
+    const incNuevo = {};
 
     if (esCobranzaNueva) {
-        await Cliente.findByIdAndUpdate(clienteTarget, {
-            $inc: { "deuda.saldo": -Math.abs(nuevoPagado) },
-        });
+        incNuevo["deuda.saldo"] = -Math.abs(nuevoPagado);
     } else {
         if (nuevoMetodo === "fiado") {
-            const incNueva = construirIncDeuda(nuevosItems, 1);
-            await Cliente.findByIdAndUpdate(clienteTarget, { $inc: incNueva });
+            const devOrig = ventaOriginal.envases_devueltos || {};
+            const prestadosNuevo = calcularEnvasesPrestados(nuevosItems);
+            const pend20 = Math.max(0, prestadosNuevo.bidones_20L - (devOrig.bidones_20L || 0));
+            const pend12 = Math.max(0, prestadosNuevo.bidones_12L - (devOrig.bidones_12L || 0));
+            const pendSo = Math.max(0, prestadosNuevo.sodas - (devOrig.sodas || 0));
+            if (pend20) incNuevo["deuda.bidones_20L"] = pend20;
+            if (pend12) incNuevo["deuda.bidones_12L"] = pend12;
+            if (pendSo) incNuevo["deuda.sodas"] = pendSo;
         }
         const nuevoSaldo = saldoPendiente(nuevoTotal, nuevoPagado);
         if (nuevoSaldo > 0) {
-            await Cliente.findByIdAndUpdate(clienteTarget, { $inc: { "deuda.saldo": nuevoSaldo } });
+            incNuevo["deuda.saldo"] = nuevoSaldo;
         }
     }
+    if (Object.keys(incNuevo).length > 0) {
+        await aplicarDeltaDeudaCliente(Cliente, nuevoClienteId, businessId, incNuevo);
+    }
 
-    // Paso 3: Guardar venta actualizada
-    const ventaActualizada = await Venta.findByIdAndUpdate(
-        ventaId, body,
+    // Paso 3: Guardar venta actualizada con whitelist explícita
+    const camposPermitidos = {
+        cliente:      nuevoClienteId,
+        metodo_pago:  nuevoMetodo,
+        items:        nuevosItems,
+        descuento:    nuevoDescuento,
+        total:        nuevoTotal,
+        monto_pagado: nuevoPagado,
+        fecha:        nuevaFecha,
+        estado:       calcularEstadoVenta(nuevoTotal, nuevoPagado, esCobranzaNueva),
+    };
+
+    const ventaActualizada = await Venta.findOneAndUpdate(
+        { _id: ventaId, businessId },
+        { $set: camposPermitidos },
         { new: true, runValidators: true }
     );
-    
+
     return ventaActualizada;
 };
 
@@ -144,23 +249,33 @@ export const eliminarVenta = async (ventaId, businessId) => {
     }
 
     const esCobranza = venta.items.length === 0;
+    const incReversion = {};
 
     if (esCobranza) {
-        await Cliente.findByIdAndUpdate(venta.cliente, {
-            $inc: { "deuda.saldo": Math.abs(venta.monto_pagado || 0) },
-        });
+        incReversion["deuda.saldo"] = Math.abs(venta.monto_pagado || 0);
     } else {
         if (venta.metodo_pago === "fiado") {
-            const incReversion = construirIncDeuda(venta.items, -1);
-            await Cliente.findByIdAndUpdate(venta.cliente, { $inc: incReversion });
+            const prestados = calcularEnvasesPrestados(venta.items);
+            const devueltos = venta.envases_devueltos || {};
+            const pend20 = Math.max(0, prestados.bidones_20L - (devueltos.bidones_20L || 0));
+            const pend12 = Math.max(0, prestados.bidones_12L - (devueltos.bidones_12L || 0));
+            const pendSo = Math.max(0, prestados.sodas - (devueltos.sodas || 0));
+            if (pend20) incReversion["deuda.bidones_20L"] = -pend20;
+            if (pend12) incReversion["deuda.bidones_12L"] = -pend12;
+            if (pendSo) incReversion["deuda.sodas"] = -pendSo;
         }
         const saldo = saldoPendiente(venta.total, venta.monto_pagado);
         if (saldo > 0) {
-            await Cliente.findByIdAndUpdate(venta.cliente, { $inc: { "deuda.saldo": -saldo } });
+            incReversion["deuda.saldo"] = -saldo;
         }
     }
 
-    await Venta.findByIdAndDelete(ventaId);
+    if (Object.keys(incReversion).length > 0) {
+        await aplicarDeltaDeudaCliente(Cliente, venta.cliente, businessId, incReversion);
+    }
+
+    await Cobranza.deleteMany({ venta: ventaId, businessId });
+    await Venta.findOneAndDelete({ _id: ventaId, businessId });
     return { message: "Registro eliminado y deuda revertida correctamente." };
 };
 
@@ -245,25 +360,44 @@ export const registrarCobranza = async (body, businessId) => {
             throw new Error(`Suma de pagos ($${totalPagado}) excede deuda total ($${deudaTotal}).`);
         }
 
-        // Paso 5: Procesar cada venta con su pago
-        const ventasActualizadas = [];
-        const cobranzasParaCrear = [];
-        let envasesRestantes = {
+        // Paso 5: Validar envases devueltos globales ANTES de mutar ventas
+        const totalEnvasesDevueltos = {
             bidones_20L: envasesDevueltos.bidones_20L || 0,
             bidones_12L: envasesDevueltos.bidones_12L || 0,
             sodas: envasesDevueltos.sodas || 0
         };
 
+        const totalEnvasesPendientes = ventas.reduce((acc, venta) => {
+            const prestados = calcularEnvasesPrestados(venta.items);
+            const dev = venta.envases_devueltos || {};
+            return {
+                bidones_20L: acc.bidones_20L + Math.max(0, prestados.bidones_20L - (dev.bidones_20L || 0)),
+                bidones_12L: acc.bidones_12L + Math.max(0, prestados.bidones_12L - (dev.bidones_12L || 0)),
+                sodas: acc.sodas + Math.max(0, prestados.sodas - (dev.sodas || 0))
+            };
+        }, { bidones_20L: 0, bidones_12L: 0, sodas: 0 });
+
+        if (totalEnvasesDevueltos.bidones_20L > totalEnvasesPendientes.bidones_20L) {
+            throw new Error(`Se intentan devolver más bidones de 20L de los prestados en total.`);
+        }
+        if (totalEnvasesDevueltos.bidones_12L > totalEnvasesPendientes.bidones_12L) {
+            throw new Error(`Se intentan devolver más bidones de 12L de los prestados en total.`);
+        }
+        if (totalEnvasesDevueltos.sodas > totalEnvasesPendientes.sodas) {
+            throw new Error(`Se intentan devolver más sodas de las prestadas en total.`);
+        }
+
+        // Paso 6: Procesar cada venta con su pago y envases FIFO
+        const ventasActualizadas = [];
+        const cobranzasParaCrear = [];
+        const fechaCobranza = body.fecha ? new Date(body.fecha) : undefined;
+        let envasesRestantes = { ...totalEnvasesDevueltos };
+
         for (const venta of ventas) {
             const montoPago = pagoMap.get(String(venta._id)) || 0;
 
-            // Calcular prestados en este ticket
-            const prestados = { bidones_20L: 0, bidones_12L: 0, sodas: 0 };
-            for (const item of venta.items) {
-                if (item.producto === "Bidon 20L") prestados.bidones_20L += item.cantidad;
-                if (item.producto === "Bidon 12L") prestados.bidones_12L += item.cantidad;
-                if (item.producto === "Soda") prestados.sodas += item.cantidad;
-            }
+            // Calcular prestados en este ticket (normalizando Bidón/Bidon/Soda)
+            const prestados = calcularEnvasesPrestados(venta.items);
 
             // Validar monto pago para este ticket
             const deudaRestante = Math.max(0, venta.total - (venta.monto_pagado || 0));
@@ -274,16 +408,16 @@ export const registrarCobranza = async (body, businessId) => {
             // Actualizar monto_pagado
             venta.monto_pagado += montoPago;
 
-            // Paso 6: Procesar devolución de envases (FIFO: este ticket primero)
+            // Procesar devolución de envases (FIFO: este ticket primero)
             if (!venta.envases_devueltos) {
                 venta.envases_devueltos = { bidones_20L: 0, bidones_12L: 0, sodas: 0 };
             }
 
             // Calcular pendientes en este ticket
             const pendientes = {
-                bidones_20L: prestados.bidones_20L - (venta.envases_devueltos.bidones_20L || 0),
-                bidones_12L: prestados.bidones_12L - (venta.envases_devueltos.bidones_12L || 0),
-                sodas: prestados.sodas - (venta.envases_devueltos.sodas || 0)
+                bidones_20L: Math.max(0, prestados.bidones_20L - (venta.envases_devueltos.bidones_20L || 0)),
+                bidones_12L: Math.max(0, prestados.bidones_12L - (venta.envases_devueltos.bidones_12L || 0)),
+                sodas: Math.max(0, prestados.sodas - (venta.envases_devueltos.sodas || 0))
             };
 
             // Deducir envases de este ticket (FIFO)
@@ -319,13 +453,15 @@ export const registrarCobranza = async (body, businessId) => {
 
             // Encolar Cobranza si hay pago
             if (montoPago > 0) {
-                cobranzasParaCrear.push({
+                const cobObj = {
                     venta: venta._id,
                     cliente: clienteId,
                     monto: montoPago,
                     metodoPago: metodoPago,
                     businessId: businessId
-                });
+                };
+                if (fechaCobranza) cobObj.fecha = fechaCobranza;
+                cobranzasParaCrear.push(cobObj);
             }
         }
 
@@ -335,46 +471,7 @@ export const registrarCobranza = async (body, businessId) => {
             await Cobranza.insertMany(cobranzasParaCrear, insertOpts);
         }
 
-        // Paso 8: Validar envases devueltos globales (no exceder total prestado)
-        const totalEnvasesDevueltos = {
-            bidones_20L: envasesDevueltos.bidones_20L || 0,
-            bidones_12L: envasesDevueltos.bidones_12L || 0,
-            sodas: envasesDevueltos.sodas || 0
-        };
-
-        const totalEnvasesPrestados = ventas.reduce((acc, venta) => {
-            const prestados = { bidones_20L: 0, bidones_12L: 0, sodas: 0 };
-            for (const item of venta.items) {
-                if (item.producto === "Bidon 20L") prestados.bidones_20L += item.cantidad;
-                if (item.producto === "Bidon 12L") prestados.bidones_12L += item.cantidad;
-                if (item.producto === "Soda") prestados.sodas += item.cantidad;
-            }
-            return {
-                bidones_20L: acc.bidones_20L + prestados.bidones_20L,
-                bidones_12L: acc.bidones_12L + prestados.bidones_12L,
-                sodas: acc.sodas + prestados.sodas
-            };
-        }, { bidones_20L: 0, bidones_12L: 0, sodas: 0 });
-
-        const totalDevueltosAhora = ventas.reduce((acc, venta) => {
-            return {
-                bidones_20L: acc.bidones_20L + (venta.envases_devueltos?.bidones_20L || 0),
-                bidones_12L: acc.bidones_12L + (venta.envases_devueltos?.bidones_12L || 0),
-                sodas: acc.sodas + (venta.envases_devueltos?.sodas || 0)
-            };
-        }, { bidones_20L: 0, bidones_12L: 0, sodas: 0 });
-
-        if (totalDevueltosAhora.bidones_20L > totalEnvasesPrestados.bidones_20L) {
-            throw new Error(`Se intentan devolver más bidones de 20L de los prestados en total.`);
-        }
-        if (totalDevueltosAhora.bidones_12L > totalEnvasesPrestados.bidones_12L) {
-            throw new Error(`Se intentan devolver más bidones de 12L de los prestados en total.`);
-        }
-        if (totalDevueltosAhora.sodas > totalEnvasesPrestados.sodas) {
-            throw new Error(`Se intentan devolver más sodas de las prestadas en total.`);
-        }
-
-        // Paso 9: Actualizar cliente ONCE
+        // Paso 9: Actualizar cliente ONCE (solo con lo efectivamente deducido)
         const incCliente = construirIncDevolucionEnvases(totalEnvasesDevueltos);
         if (totalPagado > 0) {
             incCliente["deuda.saldo"] = -Math.abs(totalPagado);
@@ -382,7 +479,7 @@ export const registrarCobranza = async (body, businessId) => {
 
         if (Object.keys(incCliente).length > 0) {
             const updateOpts = session ? { session } : {};
-            await Cliente.findByIdAndUpdate(clienteId, { $inc: incCliente }, updateOpts);
+            await aplicarDeltaDeudaCliente(Cliente, clienteId, businessId, incCliente, updateOpts);
         }
 
         // Paso 10: Commit (solo si la transacción fue iniciada)

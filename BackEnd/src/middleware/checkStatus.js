@@ -1,4 +1,5 @@
 import Empresa from "../models/Empresa.js";
+import logger from "../config/logger.js";
 
 /**
  * Middleware: verifica que la empresa del usuario no esté suspendida.
@@ -7,8 +8,15 @@ import Empresa from "../models/Empresa.js";
  */
 export const checkStatus = async (req, res, next) => {
     try {
-        // Usuarios sin empresa asignada pasan (ej: cuenta legacy sin businessId)
-        if (!req.usuario?.businessId) return next();
+        if (req.usuario?.rol === "superadmin") return next();
+
+        if (!req.usuario?.businessId) {
+            // Permitir únicamente flujo de creación/consulta de configuración inicial para admins sin empresa
+            if (req.baseUrl.startsWith("/api/admin") || req.baseUrl.startsWith("/api/config")) {
+                return next();
+            }
+            return res.status(403).json({ message: "No tienes una empresa asignada." });
+        }
 
         const empresa = await Empresa.findById(req.usuario.businessId).select("suspendida").lean();
 
@@ -21,7 +29,7 @@ export const checkStatus = async (req, res, next) => {
 
         next();
     } catch (err) {
-        console.error("[checkStatus]", err);
-        next(); // ante error inesperado, no bloquear
+        logger.error("[checkStatus]", { error: err?.message });
+        return res.status(503).json({ message: "No se pudo verificar el estado de la empresa." });
     }
 };
